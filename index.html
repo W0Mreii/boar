@@ -59,10 +59,26 @@
       position: fixed;
       top: 0;
       left: 0;
-      pointer-events: none;
       z-index: 50;
       will-change: transform;
       object-fit: contain;
+      cursor: pointer;
+    }
+    .selected {
+      filter: drop-shadow(0 0 10px #ff9500);
+    }
+
+    .boom {
+      position: fixed;
+      font-size: 48px;
+      pointer-events: none;
+      z-index: 100;
+      transform: translate(-50%, -50%);
+      animation: boomAnim 0.5s ease-out forwards;
+    }
+    @keyframes boomAnim {
+      0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1.8); opacity: 0; }
     }
   </style>
 </head>
@@ -83,12 +99,23 @@
     let x = 50, y = 100;
     let dx = 5, dy = 6;
     const kabans = [];
+    let selectedKaban = null;
 
     function startSound() {
       const a = new Audio('kaban.mp3');
       a.loop = true;
       a.volume = 1.0;
       a.play().catch(() => {});
+    }
+
+    function showBoom(bx, by) {
+      const boom = document.createElement('div');
+      boom.className = 'boom';
+      boom.innerText = '💥';
+      boom.style.left = bx + 'px';
+      boom.style.top = by + 'px';
+      document.body.appendChild(boom);
+      setTimeout(() => boom.remove(), 500);
     }
 
     function spawnKabans(count) {
@@ -101,14 +128,38 @@
         el.style.height = size + 'px';
         document.body.appendChild(el);
 
-        kabans.push({
+        const kObj = {
           el: el,
           size: size,
           x: Math.random() * (window.innerWidth - size),
           y: Math.random() * (window.innerHeight - size),
-          dx: (Math.random() * 8 + 3) * (Math.random() < 0.5 ? 1 : -1),
-          dy: (Math.random() * 8 + 3) * (Math.random() < 0.5 ? 1 : -1)
-        });
+          dx: (Math.random() * 7 + 3) * (Math.random() < 0.5 ? 1 : -1),
+          dy: (Math.random() * 7 + 3) * (Math.random() < 0.5 ? 1 : -1),
+          duelTarget: null
+        };
+
+        // Выбор кабанов для бодания при нажатии
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+
+          if (!selectedKaban) {
+            selectedKaban = kObj;
+            el.classList.add('selected');
+          } else if (selectedKaban === kObj) {
+            el.classList.remove('selected');
+            selectedKaban = null;
+          } else {
+            const first = selectedKaban;
+            first.el.classList.remove('selected');
+            selectedKaban = null;
+
+            first.duelTarget = kObj;
+            kObj.duelTarget = first;
+          }
+        }, { passive: false });
+
+        kabans.push(kObj);
       }
     }
 
@@ -129,7 +180,6 @@
       e.preventDefault();
       e.stopPropagation();
 
-      if (navigator.vibrate) navigator.vibrate(100);
       if (Math.abs(dx) < 35) dx *= 1.35;
       if (Math.abs(dy) < 35) dy *= 1.35;
 
@@ -164,6 +214,38 @@
         const kMaxX = window.innerWidth - k.size;
         const kMaxY = window.innerHeight - k.size;
 
+        // Если кабан вызван на бодание — летит на таран к сопернику
+        if (k.duelTarget) {
+          const t = k.duelTarget;
+          const kCx = k.x + k.size / 2;
+          const kCy = k.y + k.size / 2;
+          const tCx = t.x + t.size / 2;
+          const tCy = t.y + t.size / 2;
+
+          const diffX = tCx - kCx;
+          const diffY = tCy - kCy;
+          const dist = Math.hypot(diffX, diffY);
+
+          if (dist < (k.size + t.size) * 0.45) {
+            // Удар! Взрыв и мощный отскок в разные стороны
+            showBoom((kCx + tCx) / 2, (kCy + tCy) / 2);
+
+            const angle = Math.atan2(diffY, diffX);
+            const bounceSpeed = 16;
+            k.dx = -Math.cos(angle) * bounceSpeed;
+            k.dy = -Math.sin(angle) * bounceSpeed;
+            t.dx = Math.cos(angle) * bounceSpeed;
+            t.dy = Math.sin(angle) * bounceSpeed;
+
+            k.duelTarget = null;
+            t.duelTarget = null;
+          } else {
+            const chargeSpeed = 14;
+            k.dx = (diffX / dist) * chargeSpeed;
+            k.dy = (diffY / dist) * chargeSpeed;
+          }
+        }
+
         k.x += k.dx;
         k.y += k.dy;
 
@@ -176,7 +258,7 @@
           k.y = Math.max(0, Math.min(k.y, kMaxY));
         }
 
-        const flip = k.dx > 0 ? -1 : 1;
+        const flip = k.dx > 0 ? 1 : -1;
         k.el.style.transform = `translate(${k.x}px, ${k.y}px) scaleX(${flip})`;
       }
 
