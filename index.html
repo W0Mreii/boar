@@ -65,20 +65,21 @@
       cursor: pointer;
     }
     .selected {
-      filter: drop-shadow(0 0 10px #ff9500);
+      filter: drop-shadow(0 0 12px #ff9500);
     }
 
     .boom {
       position: fixed;
-      font-size: 48px;
+      font-size: 54px;
       pointer-events: none;
       z-index: 100;
       transform: translate(-50%, -50%);
-      animation: boomAnim 0.5s ease-out forwards;
+      animation: boomAnim 0.6s ease-out forwards;
     }
     @keyframes boomAnim {
-      0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
-      100% { transform: translate(-50%, -50%) scale(1.8); opacity: 0; }
+      0% { transform: translate(-50%, -50%) scale(0.3); opacity: 1; }
+      50% { transform: translate(-50%, -50%) scale(1.6); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
     }
   </style>
 </head>
@@ -115,7 +116,7 @@
       boom.style.left = bx + 'px';
       boom.style.top = by + 'px';
       document.body.appendChild(boom);
-      setTimeout(() => boom.remove(), 500);
+      setTimeout(() => boom.remove(), 600);
     }
 
     function spawnKabans(count) {
@@ -123,7 +124,7 @@
         const el = document.createElement('img');
         el.className = 'kaban';
         el.src = 'kaban.png';
-        const size = Math.floor(Math.random() * 50) + 60;
+        const size = Math.floor(Math.random() * 50) + 65;
         el.style.width = size + 'px';
         el.style.height = size + 'px';
         document.body.appendChild(el);
@@ -133,29 +134,41 @@
           size: size,
           x: Math.random() * (window.innerWidth - size),
           y: Math.random() * (window.innerHeight - size),
-          dx: (Math.random() * 7 + 3) * (Math.random() < 0.5 ? 1 : -1),
-          dy: (Math.random() * 7 + 3) * (Math.random() < 0.5 ? 1 : -1),
-          duelTarget: null
+          dx: (Math.random() * 6 + 3) * (Math.random() < 0.5 ? 1 : -1),
+          dy: (Math.random() * 6 + 3) * (Math.random() < 0.5 ? 1 : -1),
+          flip: 1,
+          upsideDown: false,
+          state: 'roam',
+          partner: null,
+          timer: 0,
+          ux: 0,
+          uy: 0
         };
 
-        // Выбор кабанов для бодания при нажатии
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           e.stopPropagation();
 
+          if (kObj.state !== 'roam' && kObj.state !== 'waiting') return;
+
           if (!selectedKaban) {
             selectedKaban = kObj;
+            kObj.state = 'waiting';
             el.classList.add('selected');
           } else if (selectedKaban === kObj) {
             el.classList.remove('selected');
+            kObj.state = 'roam';
             selectedKaban = null;
           } else {
             const first = selectedKaban;
             first.el.classList.remove('selected');
             selectedKaban = null;
 
-            first.duelTarget = kObj;
-            kObj.duelTarget = first;
+            first.partner = kObj;
+            kObj.partner = first;
+
+            first.state = 'waiting';
+            kObj.state = 'approach';
           }
         }, { passive: false });
 
@@ -213,53 +226,141 @@
         const k = kabans[i];
         const kMaxX = window.innerWidth - k.size;
         const kMaxY = window.innerHeight - k.size;
+        const p = k.partner;
 
-        // Если кабан вызван на бодание — летит на таран к сопернику
-        if (k.duelTarget) {
-          const t = k.duelTarget;
+        if (k.state === 'roam') {
+          k.x += k.dx;
+          k.y += k.dy;
+
+          if (k.x <= 0 || k.x >= kMaxX) {
+            k.dx = -k.dx;
+            k.x = Math.max(0, Math.min(k.x, kMaxX));
+          }
+          if (k.y <= 0 || k.y >= kMaxY) {
+            k.dy = -k.dy;
+            k.y = Math.max(0, Math.min(k.y, kMaxY));
+          }
+          k.flip = k.dx >= 0 ? 1 : -1;
+
+        } else if (k.state === 'waiting') {
+          if (p) {
+            const kCx = k.x + k.size / 2;
+            const pCx = p.x + p.size / 2;
+            k.flip = (pCx - kCx) >= 0 ? 1 : -1;
+          }
+
+        } else if (k.state === 'approach' && p) {
           const kCx = k.x + k.size / 2;
           const kCy = k.y + k.size / 2;
-          const tCx = t.x + t.size / 2;
-          const tCy = t.y + t.size / 2;
+          const pCx = p.x + p.size / 2;
+          const pCy = p.y + p.size / 2;
 
-          const diffX = tCx - kCx;
-          const diffY = tCy - kCy;
+          const diffX = pCx - kCx;
+          const diffY = pCy - kCy;
           const dist = Math.hypot(diffX, diffY);
+          const meetDist = (k.size + p.size) * 0.55;
 
-          if (dist < (k.size + t.size) * 0.45) {
-            // Удар! Взрыв и мощный отскок в разные стороны
-            showBoom((kCx + tCx) / 2, (kCy + tCy) / 2);
+          if (dist <= meetDist) {
+            let ux = diffX / (dist || 1);
+            let uy = diffY / (dist || 1);
 
-            const angle = Math.atan2(diffY, diffX);
-            const bounceSpeed = 16;
-            k.dx = -Math.cos(angle) * bounceSpeed;
-            k.dy = -Math.sin(angle) * bounceSpeed;
-            t.dx = Math.cos(angle) * bounceSpeed;
-            t.dy = Math.sin(angle) * bounceSpeed;
+            k.ux = ux;
+            k.uy = uy;
+            p.ux = -ux;
+            p.uy = -uy;
 
-            k.duelTarget = null;
-            t.duelTarget = null;
+            k.flip = ux >= 0 ? 1 : -1;
+            p.flip = -ux >= 0 ? 1 : -1;
+
+            k.timer = 45;
+            p.timer = 45;
+
+            k.state = 'backup';
+            p.state = 'backup';
           } else {
-            const chargeSpeed = 14;
-            k.dx = (diffX / dist) * chargeSpeed;
-            k.dy = (diffY / dist) * chargeSpeed;
+            const speed = 7;
+            k.x += (diffX / dist) * speed;
+            k.y += (diffY / dist) * speed;
+            k.flip = diffX >= 0 ? 1 : -1;
+          }
+
+        } else if (k.state === 'backup' && p) {
+          const backSpeed = 1.6;
+          k.x = Math.max(0, Math.min(k.x - k.ux * backSpeed, kMaxX));
+          k.y = Math.max(0, Math.min(k.y - k.uy * backSpeed, kMaxY));
+          k.flip = k.ux >= 0 ? 1 : -1;
+
+          k.timer--;
+          if (k.timer <= 0) {
+            k.state = 'charge';
+          }
+
+        } else if (k.state === 'charge' && p) {
+          const kCx = k.x + k.size / 2;
+          const kCy = k.y + k.size / 2;
+          const pCx = p.x + p.size / 2;
+          const pCy = p.y + p.size / 2;
+
+          const diffX = pCx - kCx;
+          const diffY = pCy - kCy;
+          const dist = Math.hypot(diffX, diffY);
+          const hitDist = (k.size + p.size) * 0.42;
+
+          if (dist <= hitDist) {
+            showBoom((kCx + pCx) / 2, (kCy + pCy) / 2);
+
+            const ux = diffX / (dist || 1);
+            const uy = diffY / (dist || 1);
+
+            k.dx = -ux * 14;
+            k.dy = -uy * 14;
+            p.dx = ux * 14;
+            p.dy = uy * 14;
+
+            k.upsideDown = true;
+            p.upsideDown = true;
+
+            k.timer = 95;
+            p.timer = 95;
+
+            k.state = 'knocked';
+            p.state = 'knocked';
+            k.partner = null;
+            p.partner = null;
+          } else {
+            const chargeSpeed = 13;
+            k.x += (diffX / dist) * chargeSpeed;
+            k.y += (diffY / dist) * chargeSpeed;
+            k.flip = diffX >= 0 ? 1 : -1;
+          }
+
+        } else if (k.state === 'knocked') {
+          k.x += k.dx;
+          k.y += k.dy;
+
+          if (k.x <= 0 || k.x >= kMaxX) {
+            k.dx = -k.dx;
+            k.x = Math.max(0, Math.min(k.x, kMaxX));
+          }
+          if (k.y <= 0 || k.y >= kMaxY) {
+            k.dy = -k.dy;
+            k.y = Math.max(0, Math.min(k.y, kMaxY));
+          }
+
+          k.dx *= 0.88;
+          k.dy *= 0.88;
+
+          k.timer--;
+          if (k.timer <= 0) {
+            k.upsideDown = false;
+            k.state = 'roam';
+            k.dx = (Math.random() * 6 + 3) * (Math.random() < 0.5 ? 1 : -1);
+            k.dy = (Math.random() * 6 + 3) * (Math.random() < 0.5 ? 1 : -1);
           }
         }
 
-        k.x += k.dx;
-        k.y += k.dy;
-
-        if (k.x <= 0 || k.x >= kMaxX) {
-          k.dx = -k.dx;
-          k.x = Math.max(0, Math.min(k.x, kMaxX));
-        }
-        if (k.y <= 0 || k.y >= kMaxY) {
-          k.dy = -k.dy;
-          k.y = Math.max(0, Math.min(k.y, kMaxY));
-        }
-
-        const flip = k.dx > 0 ? 1 : -1;
-        k.el.style.transform = `translate(${k.x}px, ${k.y}px) scaleX(${flip})`;
+        const scaleY = k.upsideDown ? -1 : 1;
+        k.el.style.transform = `translate(${k.x}px, ${k.y}px) scaleX(${k.flip}) scaleY(${scaleY})`;
       }
 
       requestAnimationFrame(animate);
